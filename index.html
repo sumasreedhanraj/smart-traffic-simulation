@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>SmartTraffic — Live Navigation</title>
+
+  <!--
+    ╔══════════════════════════════════════════════════════════════╗
+    ║  GOOGLE MAPS API KEY — REPLACE THE VALUE BELOW              ║
+    ║  Get a key at: https://console.cloud.google.com/            ║
+    ║  Enable: Maps JavaScript API + Directions API               ║
+    ╚══════════════════════════════════════════════════════════════╝
+  -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <link rel="stylesheet" href="style.css" />
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+</head>
+
+<body>
+
+<!-- ══════════════════════════════════════════════════════════
+     ALERT POPUP OVERLAY
+══════════════════════════════════════════════════════════ -->
+<div id="alertOverlay" class="alert-overlay hidden">
+  <div class="alert-popup">
+    <div class="alert-icon-wrap">
+      <div class="alert-pulse"></div>
+      <span class="alert-icon">⚠️</span>
+    </div>
+    <h2 class="alert-title" id="alertTitle">Heavy Traffic Ahead</h2>
+    <p class="alert-body" id="alertBody">Expect delays of 10+ minutes due to congestion.</p>
+    <button class="btn-dismiss" onclick="dismissAlert()">Dismiss</button>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════
+     LOADING SCREEN
+══════════════════════════════════════════════════════════ -->
+<div id="appLoader" class="app-loader">
+  <div class="loader-content">
+    <div class="loader-orb">
+      <div class="orb-ring r1"></div>
+      <div class="orb-ring r2"></div>
+      <div class="orb-ring r3"></div>
+      <span class="orb-icon">🚦</span>
+    </div>
+    <p class="loader-text">SmartTraffic</p>
+    <p class="loader-sub">Initialising navigation system…</p>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════
+     MAIN APP SHELL
+══════════════════════════════════════════════════════════ -->
+<div id="appShell" class="app-shell hidden">
+
+  <!-- ── FULL-SCREEN MAP ──────────────────────────────────── -->
+  <div id="map"></div>
+
+  <!-- ── TOP BAR ──────────────────────────────────────────── -->
+  <div class="top-bar">
+    <button class="menu-btn" id="menuBtn" title="Menu" onclick="toggleSidebar()">
+      <span></span><span></span><span></span>
+    </button>
+
+    <div class="search-wrap">
+      <span class="search-icon">📍</span>
+      <input
+        type="text"
+        id="destinationInput"
+        class="search-input"
+        placeholder="Enter Destination…"
+        autocomplete="off"
+      />
+      <button class="search-clear hidden" id="searchClear" onclick="clearDestination()">✕</button>
+    </div>
+
+    <button class="locate-btn" id="locateBtn" title="Locate Me" onclick="locateMe()">
+      <span class="locate-icon">◎</span>
+    </button>
+  </div>
+
+  <!-- ── SIDEBAR / LEGEND ─────────────────────────────────── -->
+  <div class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <span class="logo-dot"></span>
+      <span class="logo-text">SmartTraffic</span>
+      <button class="close-sidebar" onclick="toggleSidebar()">✕</button>
+    </div>
+    <nav class="sidebar-nav">
+      <button class="snav-btn active" onclick="selectLayer('map',this)">
+        <span>🗺</span> Map
+      </button>
+      <button class="snav-btn" onclick="selectLayer('traffic',this)">
+        <span>🚦</span> Traffic
+      </button>
+      <button class="snav-btn" onclick="selectLayer('satellite',this)">
+        <span>🛰</span> Satellite
+      </button>
+    </nav>
+    <div class="legend">
+      <p class="legend-title">Traffic Legend</p>
+      <div class="legend-item"><span class="dot" style="background:#34d399"></span>Clear</div>
+      <div class="legend-item"><span class="dot" style="background:#fbbf24"></span>Moderate</div>
+      <div class="legend-item"><span class="dot" style="background:#f97316"></span>Heavy</div>
+      <div class="legend-item"><span class="dot" style="background:#ef4444"></span>Severe</div>
+    </div>
+    <div class="sidebar-footer">
+      <button class="snav-btn" onclick="speakTrafficStatus()">
+        <span>🔊</span> Voice Alert
+      </button>
+    </div>
+  </div>
+
+  <!-- ── BOTTOM FAB BUTTONS ───────────────────────────────── -->
+  <div class="fab-group">
+    <button class="fab fab-locate" onclick="locateMe()" title="Locate Me">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+        <circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
+        <circle cx="12" cy="12" r="8" stroke-opacity=".35"/>
+      </svg>
+      <span>Locate Me</span>
+    </button>
+    <button class="fab fab-navigate" id="findRouteBtn" onclick="findRoute()" title="Find Route">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+        <path d="M5 12h14M13 6l6 6-6 6"/>
+      </svg>
+      <span>Start Navigation</span>
+    </button>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════
+       BOTTOM SHEET — TRAFFIC INSIGHT PANEL
+  ══════════════════════════════════════════════════════ -->
+  <div class="bottom-sheet" id="bottomSheet">
+    <div class="sheet-handle" id="sheetHandle"></div>
+
+    <!-- TABS -->
+    <div class="sheet-tabs">
+      <button class="stab active" id="tabInsight"  onclick="switchSheetTab('insight')">Traffic Insight</button>
+      <button class="stab"        id="tabRoutes"   onclick="switchSheetTab('routes')">Route Suggestions</button>
+    </div>
+
+    <!-- ── INSIGHT PANEL ────────────────────────────────── -->
+    <div id="panelInsight" class="sheet-panel">
+
+      <!-- Loading state -->
+      <div id="insightLoading" class="panel-loading hidden">
+        <div class="skeleton-row"></div>
+        <div class="skeleton-row short"></div>
+        <div class="skeleton-row"></div>
+      </div>
+
+      <!-- Content -->
+      <div id="insightContent" class="hidden">
+        <!-- Status banner -->
+        <div class="status-banner" id="statusBanner">
+          <div class="status-left">
+            <span class="status-label">Traffic Status</span>
+            <div class="status-val" id="statusVal">
+              <span class="status-icon" id="statusIcon">🔶</span>
+              <span class="status-text" id="statusText">Heavy Traffic Ahead</span>
+            </div>
+          </div>
+          <div class="status-badge" id="statusBadge">HEAVY</div>
+        </div>
+
+        <!-- Info cards row -->
+        <div class="info-row">
+          <div class="info-card">
+            <span class="info-card-icon">🚗</span>
+            <div>
+              <div class="info-card-label">Reason</div>
+              <div class="info-card-val" id="trafficReason">Accident on Main Street</div>
+            </div>
+          </div>
+          <div class="info-card">
+            <span class="info-card-icon">⏱</span>
+            <div>
+              <div class="info-card-label">Est. Clearance</div>
+              <div class="info-card-val" id="clearTime">25 mins</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Advice -->
+        <div class="advice-box" id="adviceBox">
+          <span class="advice-icon">💡</span>
+          <p id="adviceText">Use alternate route to save time.</p>
+        </div>
+
+        <!-- Route to routes tab CTA -->
+        <button class="btn-see-routes" onclick="switchSheetTab('routes')">
+          View Route Suggestions →
+        </button>
+      </div>
+
+      <!-- Empty state (before first search) -->
+      <div id="insightEmpty" class="empty-state">
+        <div class="empty-icon">🗺</div>
+        <p>Enter a destination above and tap <strong>Start Navigation</strong></p>
+        <p class="empty-sub">or tap <strong>Locate Me</strong> to see traffic near you</p>
+      </div>
+    </div>
+
+    <!-- ── ROUTES PANEL ──────────────────────────────────── -->
+    <div id="panelRoutes" class="sheet-panel hidden">
+
+      <div id="routesLoading" class="panel-loading hidden">
+        <div class="skeleton-row"></div>
+        <div class="skeleton-row short"></div>
+      </div>
+
+      <div id="routesContent" class="hidden">
+        <div id="routesList"></div>
+      </div>
+
+      <div id="routesEmpty" class="empty-state">
+        <div class="empty-icon">🛣</div>
+        <p>No route data yet.</p>
+        <p class="empty-sub">Enter a destination and tap <strong>Start Navigation</strong></p>
+      </div>
+    </div>
+
+  </div><!-- /bottom-sheet -->
+
+</div><!-- /appShell -->
+
+<!-- Google Maps loaded async -->
+<script>
+  function initMap() {
+    // Trigger app initialisation after Maps API loads
+    if (typeof window.onMapsReady === 'function') window.onMapsReady();
+  }
+</script>
+<script src="script.js"></script>
+<script>
+  // Inject Google Maps script dynamically using the key defined at top of <head>
+  (function () {
+    const key = window.GOOGLE_MAPS_API_KEY || '';
+    const s   = document.createElement('script');
+    s.src     = `https://maps.googleapis.com/maps/api/js?key=${key}&libraries=places,geometry&callback=initMap`;
+    s.async   = true;
+    s.defer   = true;
+    s.onerror = () => {
+      console.warn('[Maps] Google Maps failed to load — using fallback tile map.');
+      window.useFallbackMap = true;
+      if (typeof window.onMapsReady === 'function') window.onMapsReady();
+    };
+    document.head.appendChild(s);
+  })();
+</script>
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+</body>
+</html>
